@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>LAST STOP: Highway Logistics | v0.1</title>
+<style>
+:root{color-scheme:dark;--gold:#e8b44b;--panel:#171b20eF;--muted:#aab2bb}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#8eb5c8;font:14px system-ui,Arial;color:#fff;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block}
+.panel{background:var(--panel);border:1px solid #ffffff22;border-radius:14px;padding:12px;backdrop-filter:blur(8px);box-shadow:0 8px 30px #0005}
+#hud{position:fixed;top:10px;left:10px;right:10px;display:flex;gap:8px;align-items:flex-start;pointer-events:none}
+#stats{display:flex;gap:7px;flex-wrap:wrap} .stat{min-width:85px}
+.small{color:var(--muted);font-size:11px}.value{font-size:17px;font-weight:800}
+#actions{position:fixed;right:10px;top:100px;width:min(230px,48vw);display:grid;gap:7px}
+button,select{border:1px solid #ffffff22;background:#292f36;color:#fff;border-radius:10px;padding:11px;font-weight:700;font-size:13px}
+button:active{transform:scale(.97)}button.primary{background:#a96c1d;border-color:#e8b44b}
+button:disabled{opacity:.4}
+#message{position:fixed;top:90px;left:50%;transform:translateX(-50%);max-width:80vw;text-align:center}
+#joystick{position:fixed;bottom:22px;left:22px;width:112px;height:112px;border-radius:50%;background:#10182088;border:2px solid #ffffff55;display:none}
+#stick{position:absolute;width:44px;height:44px;border-radius:50%;background:#e8b44bcc;left:32px;top:32px}
+#lookhint{position:fixed;bottom:18px;right:15px;color:#fff9;font-size:11px;display:none}
+#modal{position:fixed;inset:0;background:#0009;display:none;place-items:center;padding:18px}
+#modal .panel{width:min(360px,100%)}h2{margin:0 0 8px;font-size:19px}p{color:#c6cbd1;line-height:1.4}
+#toast{position:fixed;bottom:150px;left:50%;transform:translateX(-50%);background:#151a20ee;padding:10px 15px;border-radius:10px;opacity:0;transition:.2s;pointer-events:none}
+@media(min-width:700px){#joystick{display:none!important}#lookhint{display:block}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud">
+ <div class="panel" style="flex:1">
+  <div style="font-weight:900;letter-spacing:1px">LAST STOP <span style="color:var(--gold)">/ HIGHWAY LOGISTICS</span></div>
+  <div id="stats">
+   <div class="stat"><div class="small">Баланс</div><div class="value" id="money">$12,000</div></div>
+   <div class="stat"><div class="small">Репутация</div><div class="value" id="rep">50</div></div>
+   <div class="stat"><div class="small">Клиенты</div><div class="value" id="served">0</div></div>
+  </div>
+ </div>
+ <button id="cameraBtn">Вид: сверху</button>
+</div>
+<div id="message" class="panel">Добро пожаловать в Техас. Построй свою первую придорожную заправку.</div>
+<div id="actions">
+ <div class="panel"><div style="font-weight:800;margin-bottom:7px">УПРАВЛЕНИЕ</div>
+  <button class="primary" id="orderBtn">Заказать топливо</button>
+  <button id="deliverBtn" disabled>Принять бензовоз</button>
+  <button id="fillBtn" disabled>Перекачать в колонку</button>
+  <button id="serveBtn" disabled>Заправить клиента</button>
+  <button id="buildBtn">Купить колонку ($1,500)</button>
+  <button id="helpBtn">Как играть?</button>
+ </div>
+ <div class="panel"><div class="small">Текущий запас</div><div class="value" id="stock">0 л</div><div class="small" id="fueltype">Топливо не заказано</div><div class="small" id="pumpInfo">Колонки: 1 / 8</div></div>
+</div>
+<div id="joystick"><div id="stick"></div></div><div id="lookhint">Зажми и веди мышью, чтобы осмотреться</div>
+<div id="toast"></div>
+<div id="modal"><div class="panel"><h2 id="modalTitle">Заказ топлива</h2><p id="modalText"></p><div id="modalControls"></div><button id="closeModal" style="width:100%;margin-top:9px">Закрыть</button></div></div>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+const root=document.querySelector('#game');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x91b8ca);scene.fog=new THREE.Fog(0x91b8ca,45,115);
+const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,250);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;root.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xdcecff,0x776044,2));
+const sun=new THREE.DirectionalLight(0xffedcc,2.4);sun.position.set(-25,38,18);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);scene.add(sun);
+const mat=(c,r=.8)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(180,180),mat(0xb69b70));ground.rotation.x=-Math.PI/2;ground.position.y=-.12;ground.receiveShadow=true;scene.add(ground);
+function box(w,h,d,x,y,z,color){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(color));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m}
+function cyl(rt,rb,h,x,y,z,color){const m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,16),mat(color));m.position.set(x,y,z);m.castShadow=true;scene.add(m);return m}
+function label(text,x,y,z){const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');g.fillStyle='#111a';g.fillRect(0,0,256,64);g.fillStyle='#f6c45b';g.font='bold 30px Arial';g.textAlign='center';g.fillText(text,128,43);const t=new THREE.CanvasTexture(c);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true}));s.position.set(x,y,z);s.scale.set(3.2,.8,1);scene.add(s);return s}
+ // Highway and roadside
+box(180,.12,18,0,-.04,-23,0x34383b);for(let x=-85;x<90;x+=12)box(6,.025,.22,x,.04,-23,0xf4d778);
+for(let x=-70;x<80;x+=18){box(2,.3,2,x,0,-36,0x846b4c);cyl(.18,.22,5,x,2.8,-36,0x5c513b);cyl(2.4,.15,1,x,5.2,-36,0x2d6d3e)}
+// station pad
+box(34,.25,25,0,.02,0,0x777a78);
+box(17,.35,12,0,4,0,0xe6e1d3);for(let x of [-7,7])for(let z of [-4,4])box(.45,4,.45,x,2,z,0xd5d4ce);
+box(18,.45,13,0,6.1,0,0xd84c32);box(18,.12,13,0,6.38,0,0xf4c45c);
+box(7,3,5,-12,1.5,4,0xd6c6a2);box(7,.25,5,-12,3.1,4,0xb64c36);label('LAST STOP',-12,4,4);
+// road to pumps
+box(26,.12,9,0,.16,13,0x56595a);
+const pumps=[];let pumpCount=1;
+function makePump(i){const x=-6+(i-1)*3.4,z=12;box(1.05,1.8,.85,x,1.1,z,0xe9e6db);box(.78,.28,.08,x,1.45,z+.47,0x252a30);box(.28,.65,.16,x+.42,1.05,z+.48,0x24282c);const hose=cyl(.045,.045,.9,x+.55,.85,z+.35,0x17191b);hose.rotation.z=.5;label(String(i),x,2.35,z);pumps.push({x,z,level:0,mesh:null});}
+makePump(1);
+let money=12000,rep=50,served=0,stock=0,ordered=0,fuel='АИ-92',tanker=null,customer=null,activePump=0,view='top',player={x:0,z:18,rot:0};
+function updateUI(){document.querySelector('#money').textContent='$'+money.toLocaleString('en-US');document.querySelector('#rep').textContent=rep;document.querySelector('#served').textContent=served;document.querySelector('#stock').textContent=stock+' л';document.querySelector('#fueltype').textContent=stock?fuel:'Топливо не заказано';document.querySelector('#pumpInfo').textContent='Колонки: '+pumpCount+' / 8';document.querySelector('#deliverBtn').disabled=!tanker;document.querySelector('#fillBtn').disabled=stock<=0||pumpCount<1;document.querySelector('#serveBtn').disabled=!customer||pumps[0].level<10;}
+function toast(s){const e=document.querySelector('#toast');e.textContent=s;e.style.opacity=1;clearTimeout(toast.timer);toast.timer=setTimeout(()=>e.style.opacity=0,2200)}
+function modal(title,text,controls){document.querySelector('#modalTitle').textContent=title;document.querySelector('#modalText').textContent=text;const c=document.querySelector('#modalControls');c.innerHTML='';controls(c);document.querySelector('#modal').style.display='grid'}
+document.querySelector('#closeModal').onclick=()=>document.querySelector('#modal').style.display='none';
+document.querySelector('#orderBtn').onclick=()=>modal('Заказ топлива','Выбери тип и объём. Бензовоз прибудет после подтверждения.',c=>{const s=document.createElement('select');[['АИ-92',1.2],['АИ-95',1.45],['ДИЗЕЛЬ',1.35]].forEach(([n])=>{let o=document.createElement('option');o.textContent=n;s.append(o)});const amount=document.createElement('select');[500,1000,2000].forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent=n+' литров';amount.append(o)});const b=document.createElement('button');b.className='primary';b.textContent='Подтвердить заказ';b.style.width='100%';b.onclick=()=>{const price={'АИ-92':1.2,'АИ-95':1.45,'ДИЗЕЛЬ':1.35}[s.value]*Number(amount.value);if(money<price){toast('Недостаточно денег');return}money-=price;fuel=s.value;ordered=Number(amount.value);tanker=makeTanker();toast('Бензовоз в пути!');document.querySelector('#modal').style.display='none';updateUI()};c.append(s,amount,b)});
+function makeTanker(){const g=new THREE.Group();const body=new THREE.Mesh(new THREE.BoxGeometry(5,1.2,1.8),mat(0xd9dce0));body.position.y=1.1;g.add(body);const cab=new THREE.Mesh(new THREE.BoxGeometry(1.4,1.4,1.8),mat(0xc64a32));cab.position.set(2.7,1,0);g.add(cab);for(let x of [-1.7,-.5,1.9,3])for(let z of [-.8,.8]){let w=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.25,16),mat(0x171717));w.rotation.x=Math.PI/2;w.position.set(x,.45,z);g.add(w)}g.position.set(-26,0,16);scene.add(g);return g}
+document.querySelector('#deliverBtn').onclick=()=>{if(!tanker)return;scene.remove(tanker);tanker=null;stock+=ordered;ordered=0;toast('Доставка принята: '+stock+' л');updateUI()};
+document.querySelector('#fillBtn').onclick=()=>{if(stock<=0)return;const n=Math.min(500,stock);pumps[0].level+=n;stock-=n;toast('Перекачано '+n+' л в колонку №1');updateUI()};
+document.querySelector('#buildBtn').onclick=()=>{if(pumpCount>=8){toast('Все места заняты');return}if(money<1500){toast('Не хватает денег');return}money-=1500;pumpCount++;makePump(pumpCount);toast('Колонка №'+pumpCount+' построена');updateUI()};
+function makeCar(){const g=new THREE.Group();const body=new THREE.Mesh(new THREE.BoxGeometry(2.7,.8,1.3),mat(0x3f79b8));body.position.y=.75;g.add(body);const top=new THREE.Mesh(new THREE.BoxGeometry(1.35,.65,1.15),mat(0x9ec5d9));top.position.set(-.1,1.35,0);g.add(top);for(let x of [-.8,.8])for(let z of [-.72,.72]){const w=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,.18,12),mat(0x171717));w.rotation.x=Math.PI/2;w.position.set(x,.38,z);g.add(w)}g.position.set(0,0,22);scene.add(g);return g}
+function spawnCustomer(){if(customer)return;customer=makeCar();customer.position.set(0,0,22);customer.userData.targetZ=14;toast('Клиент подъехал к заправке');updateUI()}
+document.querySelector('#serveBtn').onclick=()=>{if(!customer||pumps[0].level<10)return;const n=Math.min(40,pumps[0].level);pumps[0].level-=n;money+=Math.round(n*1.9);rep=Math.min(100,rep+1);served++;scene.remove(customer);customer=null;toast('Клиент заправлен. +$'+Math.round(n*1.9));updateUI();setTimeout(spawnCustomer,5000)};
+document.querySelector('#helpBtn').onclick=()=>modal('Первый рабочий прототип','Заказывай топливо, принимай бензовоз и вручную перекачивай его в колонку. Когда подъедет машина, заправь клиента. Покупай новые колонки. На компьютере: WASD + мышь. На телефоне: виртуальный джойстик + свайп для обзора. Переключай камеру кнопкой сверху.',()=>{});
+function setCamera(){if(view==='top'){camera.position.set(player.x+22,25,player.z+28);camera.lookAt(0,0,4)}else{camera.position.set(player.x,2.2,player.z);camera.rotation.set(0,player.rot,0)}}
+document.querySelector('#cameraBtn').onclick=()=>{view=view==='top'?'first':'top';document.querySelector('#cameraBtn').textContent=view==='top'?'Вид: сверху':'Вид: от 1-го лица';document.querySelector('#joystick').style.display=view==='first'&&innerWidth<700?'block':'none';document.querySelector('#lookhint').style.display=view==='first'?'block':'none';setCamera()};
+const keys={};addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let dragging=false,lastX=0;renderer.domElement.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX});addEventListener('pointerup',()=>dragging=false);addEventListener('pointermove',e=>{if(dragging&&view==='first'){player.rot-=(e.clientX-lastX)*.004;lastX=e.clientX}});
+const joy=document.querySelector('#joystick'),stick=document.querySelector('#stick');let joyVec={x:0,y:0};joy.addEventListener('pointermove',e=>{if(!e.buttons)return;const r=joy.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.min(35,Math.hypot(dx,dy)),a=Math.atan2(dy,dx);joyVec={x:Math.cos(a)*len/35,y:Math.sin(a)*len/35};stick.style.transform='translate('+joyVec.x*30+'px,'+joyVec.y*30+'px)'});joy.addEventListener('pointerup',()=>{joyVec={x:0,y:0};stick.style.transform=''});
+let last=performance.now();function animate(now){requestAnimationFrame(animate);const dt=Math.min(.04,(now-last)/1000);last=now;
+if(tanker){tanker.position.x=Math.min(0,tanker.position.x+dt*4);if(tanker.position.x===0)tanker.position.z=16}
+if(customer){customer.position.z=Math.max(14,customer.position.z-dt*3)}
+if(view==='first'){let f=(keys.w||keys.arrowup?-1:0)+(keys.s||keys.arrowdown?1:0)-joyVec.y;let side=(keys.d?1:0)-(keys.a?1:0)+joyVec.x;player.x+=Math.sin(player.rot)*f*dt*7+Math.cos(player.rot)*side*dt*7;player.z+=Math.cos(player.rot)*f*dt*7-Math.sin(player.rot)*side*dt*7;player.x=THREE.MathUtils.clamp(player.x,-17,17);player.z=THREE.MathUtils.clamp(player.z,-5,28);setCamera()}else setCamera();
+renderer.render(scene,camera)}
+setCamera();updateUI();setTimeout(spawnCustomer,4000);requestAnimationFrame(animate);
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body></html>
